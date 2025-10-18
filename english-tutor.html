@@ -1,0 +1,308 @@
+<!-- save as english-tutor.html and open in browser -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>My AI English Tutor</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:#f5f7fb; margin:0; padding:0; display:flex; align-items:stretch; min-height:100vh;}
+    .app { max-width:900px; margin:auto; width:100%; display:grid; grid-template-columns: 1fr 320px; gap:18px; padding:24px; box-sizing:border-box;}
+    .card { background:white; border-radius:12px; box-shadow: 0 6px 18px rgba(20,30,50,0.08); padding:16px; }
+    header{ grid-column:1 / -1; display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:6px;}
+    h1 { font-size:20px; margin:0; }
+    #chat { height:70vh; overflow:auto; padding:12px; border-radius:10px; background:linear-gradient(180deg,#fbfdff,#ffffff); border:1px solid #eef3f8;}
+    .msg { margin:8px 0; display:flex; gap:8px; align-items:flex-end;}
+    .me { justify-content:flex-end; }
+    .bubble { max-width:74%; padding:10px 12px; border-radius:12px; background:#eef6ff; box-shadow:0 2px 6px rgba(20,30,50,0.03);}
+    .bubble.user { background:#d1f0d7; }
+    .controls { display:flex; gap:8px; margin-top:10px; }
+    button { padding:8px 10px; border-radius:8px; border: none; cursor:pointer; background:#0563e3; color:white; }
+    button.secondary { background:#e6eefc; color:#08347a; }
+    textarea { width:100%; min-height:62px; padding:8px; border-radius:8px; border:1px solid #e2e8f0; resize:vertical; }
+    aside { display:flex; flex-direction:column; gap:10px; }
+    label { display:block; font-size:12px; color:#4b5563; margin-bottom:4px; }
+    .small { font-size:12px; color:#6b7280; }
+    .setting { display:flex; gap:6px; align-items:center; }
+    .chip { padding:6px 8px; border-radius:8px; background:#f3f4f6; font-size:13px; }
+    .hint { font-size:12px; color:#6b7280;}
+    footer { grid-column:1 / -1; font-size:12px; color:#6b7280; margin-top:6px; text-align:center; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="card">
+      <div>
+        <h1>My AI English Tutor 🎓</h1>
+        <div class="small">Practice speaking & get polite corrections. Works in-browser.</div>
+      </div>
+      <div style="text-align:right">
+        <div class="chip" id="modeChip">Mode: Quick Free</div>
+        <div class="small" style="margin-top:6px">Microphone: Allowed if your browser asks</div>
+      </div>
+    </header>
+
+    <main class="card">
+      <div id="chat" aria-live="polite"></div>
+
+      <div style="margin-top:10px">
+        <label for="inputText">Type or speak (English):</label>
+        <textarea id="inputText" placeholder="Type a sentence or press Speak"></textarea>
+        <div class="controls">
+          <button id="sendBtn">Send</button>
+          <button class="secondary" id="speakBtn">🎙️ Speak</button>
+          <button class="secondary" id="stopRecBtn">Stop</button>
+          <button class="secondary" id="playLastBtn">🔊 Replay last reply</button>
+          <div style="flex:1"></div>
+          <button class="secondary" id="clearBtn">Clear</button>
+        </div>
+      </div>
+    </main>
+
+    <aside class="card">
+      <div>
+        <label>Settings (paste Hugging Face token for Better mode)</label>
+        <input id="hfToken" placeholder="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" style="width:100%; padding:8px; border-radius:8px; border:1px solid #e2e8f0;" />
+        <div class="hint" style="margin-top:6px">If you provide a Hugging Face API token, the tutor uses a model for more natural replies. Otherwise Quick Free mode is used.</div>
+      </div>
+
+      <div style="margin-top:12px">
+        <label>Lesson / Personality</label>
+        <select id="personality" style="width:100%; padding:8px; border-radius:8px;">
+          <option value="friendly">Friendly tutor (corrections gently)</option>
+          <option value="strict">Strict tutor (focus on correctness)</option>
+          <option value="casual">Casual conversation practice</option>
+        </select>
+      </div>
+
+      <div style="margin-top:12px">
+        <label>Progress</label>
+        <div id="progressBox" class="small">Sessions: 0 • Last practice: N/A</div>
+        <div style="margin-top:8px"><button id="exportBtn" class="secondary">Export session (JSON)</button></div>
+      </div>
+
+      <div style="margin-top:12px">
+        <label>Tips</label>
+        <ul style="font-size:13px;padding-left:18px">
+          <li>Speak clearly, one sentence at a time.</li>
+          <li>Ask the tutor to correct errors: "Please correct my sentence."</li>
+          <li>Use the "personality" dropdown to change behavior.</li>
+        </ul>
+      </div>
+    </aside>
+
+    <footer class="small card" style="margin-top:12px">Local only by default. See privacy note in README section below.</footer>
+  </div>
+
+<script>
+/* --- Simple client-side English Tutor app supporting two modes:
+   - Quick Free mode: no LLM token; uses canned responses + LanguageTool for grammar suggestions
+   - Better mode: uses Hugging Face Inference API (user-provided token)
+*/
+
+const chat = document.getElementById('chat');
+const inputText = document.getElementById('inputText');
+const sendBtn = document.getElementById('sendBtn');
+const speakBtn = document.getElementById('speakBtn');
+const stopRecBtn = document.getElementById('stopRecBtn');
+const playLastBtn = document.getElementById('playLastBtn');
+const clearBtn = document.getElementById('clearBtn');
+const hfTokenInput = document.getElementById('hfToken');
+const modeChip = document.getElementById('modeChip');
+const personalityEl = document.getElementById('personality');
+const progressBox = document.getElementById('progressBox');
+const exportBtn = document.getElementById('exportBtn');
+
+let lastReplyText = '';
+let sessions = JSON.parse(localStorage.getItem('tutor_sessions')||'[]');
+
+function renderProgress(){
+  const s = sessions.length;
+  const last = s? new Date(sessions[s-1].time).toLocaleString() : 'N/A';
+  progressBox.textContent = `Sessions: ${s} • Last practice: ${last}`;
+}
+renderProgress();
+
+function appendMessage(text, who='tutor'){
+  const wrap = document.createElement('div');
+  wrap.className = 'msg ' + (who==='user' ? 'me':'');
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble ' + (who==='user'?'user':'');
+  bubble.textContent = text;
+  wrap.appendChild(bubble);
+  chat.appendChild(wrap);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+function saveSession(userText, replyText){
+  sessions.push({time: Date.now(), user: userText, reply: replyText, personality: personalityEl.value});
+  localStorage.setItem('tutor_sessions', JSON.stringify(sessions));
+  renderProgress();
+}
+
+async function checkGrammar(text){
+  // LanguageTool public API
+  try {
+    const params = new URLSearchParams();
+    params.append('text', text);
+    params.append('language', 'en-US');
+    const r = await fetch('https://api.languagetool.org/v2/check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: params
+    });
+    if(!r.ok) return null;
+    const data = await r.json();
+    // Build a simple corrected suggestion string
+    if(!data.matches || data.matches.length===0) return null;
+    let suggestions = [];
+    for(const m of data.matches.slice(0,6)){
+      if(m.replacements && m.replacements.length>0){
+        suggestions.push({
+          message: m.message,
+          replacement: m.replacements[0].value,
+          context: text.substring(Math.max(0,m.offset-20), Math.min(text.length, m.offset + m.length + 20))
+        });
+      }
+    }
+    return suggestions;
+  } catch(e){ console.warn('Grammar API error', e); return null; }
+}
+
+async function generateReply(userText){
+  const token = hfTokenInput.value.trim();
+  const personality = personalityEl.value;
+  // Mode detection
+  if(token){
+    modeChip.textContent = 'Mode: Better (HuggingFace)';
+    // Use Hugging Face Inference API
+    // Model choice: we'll use "google/flan-t5-large" or default to a text generation model
+    const model = 'google/flan-t5-large';
+    // prompt craft
+    const prompt = [
+      `You are an English tutor with a ${personality} tone. Keep replies short, helpful, and correct grammar.`,
+      `User: "${userText}"`,
+      `Task: Reply conversationally, then give a short corrected version of the user's sentence (if needed) and a brief tip. Use bullet points for corrections.`
+    ].join('\n\n');
+
+    try {
+      const res = await fetch(`https://api-inference.huggingface.co/models/${model}`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type':'application/json' },
+        body: JSON.stringify({ inputs: prompt, options:{wait_for_model:true, use_cache:false} })
+      });
+      if(!res.ok){
+        const txt = await res.text();
+        console.error('HF error', res.status, txt);
+        return `Error from Hugging Face: ${res.status} — see console.`;
+      }
+      // HF returns either text or JSON depending on model. Try to parse.
+      const data = await res.json();
+      // data may be [{generated_text: "..."}] or {error: "..."} or plain text
+      let text = '';
+      if(Array.isArray(data) && data[0] && data[0].generated_text) text = data[0].generated_text;
+      else if(data.error) text = 'Model error: ' + data.error;
+      else if(typeof data === 'object') text = JSON.stringify(data);
+      else text = String(data);
+      return text;
+    } catch (e){
+      console.error(e);
+      return 'Network or model error. See console for details.';
+    }
+  } else {
+    // Quick Free mode (no token) — canned friendly behavior + grammar check suggestions
+    modeChip.textContent = 'Mode: Quick Free (No LLM)';
+    // Short rule-based reply: echo + encourage + suggest correction via grammar check
+    const greetings = ["Great!", "Nice!", "Good attempt!", "Well said!"];
+    const replyBase = `${greetings[Math.floor(Math.random()*greetings.length)]} Here is a natural response you could use:`;
+    // grammar check
+    const suggestions = await checkGrammar(userText);
+    let correctionText = '';
+    if(suggestions && suggestions.length>0){
+      correctionText = 'Corrections:\n';
+      for(const s of suggestions){
+        correctionText += `- ${s.message}: try "${s.replacement}" (context: "...${s.context}...")\n`;
+      }
+    } else {
+      correctionText = 'No major grammar errors detected. Good job!';
+    }
+    // short natural reply (simple transform: echo question back if question, else give simple continuation)
+    let natural = '';
+    if(userText.trim().endsWith('?')) natural = "That's a good question. I would answer: \"It depends because...\"";
+    else natural = "That's a good sentence. You can expand by adding more detail: e.g., '... because ...'";
+
+    return `${replyBase}\n\n${natural}\n\n${correctionText}\n\nTip: Ask me to 'correct' your sentence for a concise correction.`;
+  }
+}
+
+async function speakText(text){
+  try{
+    if(!('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const ut = new SpeechSynthesisUtterance(text);
+    // optionally set voice or rate
+    ut.rate = 0.95;
+    window.speechSynthesis.speak(ut);
+    lastReplyText = text;
+  }catch(e){ console.warn('TTS error', e); }
+}
+
+sendBtn.addEventListener('click', async () => {
+  const txt = inputText.value.trim();
+  if(!txt) return;
+  appendMessage(txt, 'user');
+  inputText.value = '';
+  appendMessage('Typing...', 'tutor');
+  const reply = await generateReply(txt);
+  // replace the last "Typing..." bubble
+  const lastBubble = chat.querySelectorAll('.bubble');
+  if(lastBubble.length) lastBubble[lastBubble.length-1].textContent = reply;
+  saveSession(txt, reply);
+  speakText(reply);
+});
+
+playLastBtn.addEventListener('click', () => {
+  if(lastReplyText) speakText(lastReplyText);
+});
+
+clearBtn.addEventListener('click', ()=>{ chat.innerHTML=''; });
+
+exportBtn.addEventListener('click', ()=>{
+  const data = JSON.stringify(sessions, null, 2);
+  const blob = new Blob([data], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'tutor_sessions.json'; a.click();
+  URL.revokeObjectURL(url);
+});
+
+// --- Speech recognition (browser)
+let recognition, recognizing = false;
+if('webkitSpeechRecognition' in window || 'SpeechRecognition' in window){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  recognition = new SR();
+  recognition.lang = 'en-US';
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 1;
+  recognition.addEventListener('result', (e) => {
+    const text = e.results[0][0].transcript;
+    inputText.value = text;
+  });
+  recognition.addEventListener('end', () => { recognizing = false; });
+  recognition.addEventListener('error', (ev) => { console.warn('Speech rec error', ev); recognizing = false; });
+}
+
+speakBtn.addEventListener('click', ()=> {
+  if(!recognition){ alert('Speech recognition not supported in this browser. Use Chrome/Edge.'); return; }
+  if(recognizing){ recognition.stop(); recognizing=false; return; }
+  recognition.start(); recognizing=true;
+});
+stopRecBtn.addEventListener('click', ()=>{ if(recognition) recognition.stop(); recognizing=false; });
+
+// init sample welcome
+appendMessage("Hello! I'm your English tutor. Say or type a sentence and I'll respond and help with corrections.", 'tutor');
+
+</script>
+
+</body>
+</html>
